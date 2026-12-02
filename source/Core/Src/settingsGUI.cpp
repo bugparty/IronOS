@@ -36,12 +36,12 @@ static void displayShutdownTime(void);
 static bool showSleepOptions(void);
 
 #ifndef NO_SLEEP_MODE
-static void setSleepTemp(void);
+static void setSleepTemp(bool up);
 static void displaySleepTemp(void);
 static void displaySleepTime(void);
 #endif /* *not* NO_SLEEP_MODE */
 
-static void setTempF(void);
+static void setTempF(bool up);
 static void displayTempF(void);
 static void displayAdvancedSolderingScreens(void);
 static void displayAdvancedIDLEScreens(void);
@@ -55,20 +55,20 @@ static void displayBluetoothLE(void);
 #endif /* BLE_ENABLED */
 
 #ifndef NO_DISPLAY_ROTATE
-static void setDisplayRotation(void);
+static void setDisplayRotation(bool up);
 static void displayDisplayRotation(void);
 #endif /* *not* NO_DISPLAY_ROTATE */
 
-static void setBoostTemp(void);
+static void setBoostTemp(bool up);
 static void displayBoostTemp(void);
 
 #ifdef PROFILE_SUPPORT
-static void setProfilePreheatTemp();
-static void setProfilePhase1Temp();
-static void setProfilePhase2Temp();
-static void setProfilePhase3Temp();
-static void setProfilePhase4Temp();
-static void setProfilePhase5Temp();
+static void setProfilePreheatTemp(bool up);
+static void setProfilePhase1Temp(bool up);
+static void setProfilePhase2Temp(bool up);
+static void setProfilePhase3Temp(bool up);
+static void setProfilePhase4Temp(bool up);
+static void setProfilePhase5Temp(bool up);
 static void displayProfilePhases(void);
 static void displayProfilePreheatTemp(void);
 static void displayProfilePreheatSpeed(void);
@@ -93,10 +93,10 @@ static bool showProfilePhase5Options(void);
 static void displayAutomaticStartMode(void);
 static void displayLockingMode(void);
 static void displayCoolingBlinkEnabled(void);
-static void setResetSettings(void);
-static void setCalibrate(void);
+static void setResetSettings(bool up);
+static void setCalibrate(bool up);
 static void displayCalibrate(void);
-static void setCalibrateVIN(void);
+static void setCalibrateVIN(bool up);
 static void displayTempChangeShortStep(void);
 static void displayTempChangeLongStep(void);
 static void displayPowerPulse(void);
@@ -208,6 +208,11 @@ void noOpDisplay() {}
  * but not when dealing with such menuitems declarations.
  */
 
+static void setLanguageSwitch(bool up) {
+  (void)up;
+  settings_setLanguageSwitch();
+}
+
 const menuitem rootSettingsMenu[] {
   /*
    * Power Menu
@@ -231,7 +236,7 @@ const menuitem rootSettingsMenu[] {
   /* Advanced Menu */
   {0, nullptr, displayAdvancedMenu, nullptr, SettingsOptions::SettingsOptionsLength, SettingsItemIndex::NUM_ITEMS, 0},
   /* Language Switch */
-  {0, settings_setLanguageSwitch, settings_displayLanguageSwitch, settings_showLanguageSwitch, SettingsOptions::SettingsOptionsLength, SettingsItemIndex::NUM_ITEMS, 0},
+  {0, setLanguageSwitch, settings_displayLanguageSwitch, settings_showLanguageSwitch, SettingsOptions::SettingsOptionsLength, SettingsItemIndex::NUM_ITEMS, 0},
   /* vvvv end of menu marker. DO NOT REMOVE vvvv */
   {0, nullptr, nullptr, nullptr, SettingsOptions::SettingsOptionsLength, SettingsItemIndex::NUM_ITEMS, 0}
   /* ^^^^ end of menu marker. DO NOT REMOVE ^^^^ */
@@ -486,6 +491,9 @@ static int userConfirmation(const char *message) {
     ButtonState buttons = getButtonState();
     switch (buttons) {
     case BUTTON_F_SHORT:
+#ifdef HAS_OK_BUTTON
+    case BUTTON_OK_SHORT:
+#endif
       // User confirmed
       return 1;
 
@@ -570,26 +578,48 @@ static void displayUSBPDMode(void) {
 
 #endif /* POW_PD */
 
-static void setBoostTemp(void) {
+static void setBoostTemp(bool up) {
   uint16_t value = getSettingValue(SettingsOptions::BoostTemp);
+#ifdef HAS_OK_BUTTON
+  if (!up) {
+    if (getSettingValue(SettingsOptions::TemperatureInF)) {
+      if (value == 0) {
+        value = MAX_TEMP_F - 20;
+      } else if (value <= MIN_BOOST_TEMP_F) {
+        value = 0;
+      } else {
+        value -= 20;
+      }
+    } else if (value == 0) {
+      value = MAX_TEMP_C;
+    } else if (value <= MIN_BOOST_TEMP_C) {
+      value = 0;
+    } else {
+      value -= 10;
+    }
+    setSettingValue(SettingsOptions::BoostTemp, value);
+    return;
+  }
+#else
+  (void)up;
+#endif
   if (getSettingValue(SettingsOptions::TemperatureInF)) {
     if (value == 0) {
-      value = MIN_BOOST_TEMP_F; // loop back at 480
+      value = MIN_BOOST_TEMP_F;
     } else {
-      value += 20; // Go up 20F at a time
+      value += 20;
     }
-
     if (value >= MAX_TEMP_F) {
-      value = 0; // jump to off
+      value = 0;
     }
   } else {
     if (value == 0) {
-      value = MIN_BOOST_TEMP_C; // loop back at 250
+      value = MIN_BOOST_TEMP_C;
     } else {
-      value += 10; // Go up 10C at a time
+      value += 10;
     }
     if (value > MAX_TEMP_C) {
-      value = 0; // Go to off state
+      value = 0;
     }
   }
   setSettingValue(SettingsOptions::BoostTemp, value);
@@ -648,9 +678,22 @@ static void displayLockingMode(void) {
 
 static void displayProfilePhases(void) { Display::printNumber(getSettingValue(SettingsOptions::ProfilePhases), 1, FontStyle::LARGE); }
 
-static void setProfileTemp(const enum SettingsOptions option) {
+static void setProfileTemp(const enum SettingsOptions option, bool up) {
   // If in C, 5 deg, if in F 10 deg
   uint16_t temp = getSettingValue(option);
+#ifdef HAS_OK_BUTTON
+  if (!up) {
+    if (getSettingValue(SettingsOptions::TemperatureInF)) {
+      temp = temp <= MIN_TEMP_F ? MAX_TEMP_F : temp - 10;
+    } else {
+      temp = temp <= MIN_TEMP_C ? MAX_TEMP_C : temp - 5;
+    }
+    setSettingValue(option, temp);
+    return;
+  }
+#else
+  (void)up;
+#endif
   if (getSettingValue(SettingsOptions::TemperatureInF)) {
     temp += 10;
     if (temp > MAX_TEMP_F) {
@@ -665,12 +708,12 @@ static void setProfileTemp(const enum SettingsOptions option) {
   setSettingValue(option, temp);
 }
 
-static void setProfilePreheatTemp(void) { return setProfileTemp(SettingsOptions::ProfilePreheatTemp); }
-static void setProfilePhase1Temp(void) { return setProfileTemp(SettingsOptions::ProfilePhase1Temp); }
-static void setProfilePhase2Temp(void) { return setProfileTemp(SettingsOptions::ProfilePhase2Temp); }
-static void setProfilePhase3Temp(void) { return setProfileTemp(SettingsOptions::ProfilePhase3Temp); }
-static void setProfilePhase4Temp(void) { return setProfileTemp(SettingsOptions::ProfilePhase4Temp); }
-static void setProfilePhase5Temp(void) { return setProfileTemp(SettingsOptions::ProfilePhase5Temp); }
+static void setProfilePreheatTemp(bool up) { return setProfileTemp(SettingsOptions::ProfilePreheatTemp, up); }
+static void setProfilePhase1Temp(bool up) { return setProfileTemp(SettingsOptions::ProfilePhase1Temp, up); }
+static void setProfilePhase2Temp(bool up) { return setProfileTemp(SettingsOptions::ProfilePhase2Temp, up); }
+static void setProfilePhase3Temp(bool up) { return setProfileTemp(SettingsOptions::ProfilePhase3Temp, up); }
+static void setProfilePhase4Temp(bool up) { return setProfileTemp(SettingsOptions::ProfilePhase4Temp, up); }
+static void setProfilePhase5Temp(bool up) { return setProfileTemp(SettingsOptions::ProfilePhase5Temp, up); }
 
 static void displayProfilePreheatTemp(void) { Display::printNumber(getSettingValue(SettingsOptions::ProfilePreheatTemp), 3, FontStyle::LARGE); }
 static void displayProfilePhase1Temp(void) { Display::printNumber(getSettingValue(SettingsOptions::ProfilePhase1Temp), 3, FontStyle::LARGE); }
@@ -705,9 +748,22 @@ static bool showSleepOptions(void) { return getSettingValue(SettingsOptions::Sen
 
 #ifndef NO_SLEEP_MODE
 
-static void setSleepTemp(void) {
+static void setSleepTemp(bool up) {
   // If in C, 10 deg, if in F 20 deg
   uint16_t temp = getSettingValue(SettingsOptions::SleepTemp);
+#ifdef HAS_OK_BUTTON
+  if (!up) {
+    if (getSettingValue(SettingsOptions::TemperatureInF)) {
+      temp = temp <= 60 ? 580 : temp - 20;
+    } else {
+      temp = temp <= 10 ? 300 : temp - 10;
+    }
+    setSettingValue(SettingsOptions::SleepTemp, temp);
+    return;
+  }
+#else
+  (void)up;
+#endif
   if (getSettingValue(SettingsOptions::TemperatureInF)) {
     temp += 20;
     if (temp > 580) {
@@ -793,8 +849,17 @@ static void setTempF(const enum SettingsOptions option) {
   setSettingValue(option, Temp);
 }
 
-static void setTempF(void) {
+static void setTempF(bool up) {
+#ifdef HAS_OK_BUTTON
+  if (up) {
+    nextSettingValue(SettingsOptions::TemperatureInF);
+  } else {
+    prevSettingValue(SettingsOptions::TemperatureInF);
+  }
+#else
+  (void)up;
   nextSettingValue(SettingsOptions::TemperatureInF);
+#endif
   setTempF(SettingsOptions::BoostTemp);
   setTempF(SettingsOptions::SolderingTemp);
 #ifndef NO_SLEEP_MODE
@@ -814,8 +879,17 @@ static void displayTempF(void) { Display::printSymbolDeg(FontStyle::LARGE); }
 
 #ifndef NO_DISPLAY_ROTATE
 
-static void setDisplayRotation(void) {
+static void setDisplayRotation(bool up) {
+#ifdef HAS_OK_BUTTON
+  if (up) {
+    nextSettingValue(SettingsOptions::OrientationMode);
+  } else {
+    prevSettingValue(SettingsOptions::OrientationMode);
+  }
+#else
+  (void)up;
   nextSettingValue(SettingsOptions::OrientationMode);
+#endif
   switch (getSettingValue(SettingsOptions::OrientationMode)) {
   case orientationMode_t::RIGHT:
     Display::setRotation(false);
@@ -925,7 +999,15 @@ static void displayPowerLimit(void) {
   }
 }
 
-static void setCalibrate(void) {
+static void setCalibrate(bool up) {
+#ifdef HAS_OK_BUTTON
+  if (!up) {
+    setSettingValue(SettingsOptions::CalibrateCJC, 0);
+    return;
+  }
+#else
+  (void)up;
+#endif
   if (getSettingValue(SettingsOptions::CalibrateCJC) < 1) {
     if (userConfirmation(translatedString(Tr->SettingsCalibrationWarning))) {
       // User confirmed
@@ -939,7 +1021,8 @@ static void setCalibrate(void) {
 
 static void displayCalibrate(void) { Display::drawCheckbox(getSettingValue(SettingsOptions::CalibrateCJC)); }
 
-static void setCalibrateVIN(void) {
+static void setCalibrateVIN(bool up) {
+  (void)up;
   // Jump to the voltage calibration subscreen
   Display::clearScreen();
 
@@ -960,6 +1043,10 @@ static void setCalibrateVIN(void) {
     case BUTTON_B_SHORT:
       nextSettingValue(SettingsOptions::VoltageDiv);
       break;
+#ifdef HAS_OK_BUTTON
+    case BUTTON_OK_SHORT:
+    case BUTTON_OK_LONG:
+#endif
     case BUTTON_BOTH:
     case BUTTON_F_LONG:
     case BUTTON_B_LONG:
@@ -996,7 +1083,8 @@ static void displayPowerPulseWait(void) { Display::printNumber(getSettingValue(S
 
 static void displayPowerPulseDuration(void) { Display::printNumber(getSettingValue(SettingsOptions::KeepAwakePulseDuration), 1, FontStyle::LARGE); }
 
-static void setResetSettings(void) {
+static void setResetSettings(bool up) {
+  (void)up;
   if (userConfirmation(translatedString(Tr->SettingsResetWarning))) {
     resetSettings();
     Display::clearScreen();

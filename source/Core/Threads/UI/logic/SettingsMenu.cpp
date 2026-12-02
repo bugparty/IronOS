@@ -116,6 +116,43 @@ OperatingMode moveToNextEntry(guiContext *cxt) {
   return OperatingMode::SettingsMenu;
 }
 
+#ifdef HAS_OK_BUTTON
+static OperatingMode moveToPreviousEntry(guiContext *cxt) {
+  uint16_t *mainEntry       = &(cxt->scratch_state.state1);
+  uint16_t *subEntry        = &(cxt->scratch_state.state2);
+  uint16_t *currentMenuLength = &(cxt->scratch_state.state5);
+  uint16_t *isRenderingHelp = &(cxt->scratch_state.state6);
+
+  if (*isRenderingHelp) {
+    *isRenderingHelp = 0;
+    return OperatingMode::SettingsMenu;
+  }
+
+  *currentMenuLength = 0;
+  const menuitem *menu = (*subEntry == 0) ? rootSettingsMenu : subSettingsMenus[*mainEntry];
+  uint16_t        last = 0;
+  while (menu[last + 1].draw != nullptr) {
+    last++;
+  }
+  uint16_t       idx   = (*subEntry == 0) ? *mainEntry : (uint16_t)(*subEntry - 1);
+  const uint16_t start = idx;
+  do {
+    idx = (idx == 0) ? last : (uint16_t)(idx - 1);
+    if (menu[idx].isVisible == nullptr || menu[idx].isVisible()) {
+      break;
+    }
+  } while (idx != start);
+
+  if (*subEntry == 0) {
+    *mainEntry = idx;
+  } else {
+    *subEntry = idx + 1;
+  }
+  cxt->transitionMode = TransitionAnimation::Up;
+  return OperatingMode::SettingsMenu;
+}
+#endif
+
 OperatingMode gui_SettingsMenu(const ButtonState buttons, guiContext *cxt) {
   // Render out the current settings menu
   // State 1 -> Root menu
@@ -128,6 +165,9 @@ OperatingMode gui_SettingsMenu(const ButtonState buttons, guiContext *cxt) {
   uint32_t *autoRepeatTimer        = &(cxt->scratch_state.state4);
   uint16_t *currentMenuLength      = &(cxt->scratch_state.state5);
   uint16_t *isRenderingHelp        = &(cxt->scratch_state.state6);
+#ifdef HAS_OK_BUTTON
+  uint32_t *isEditing              = &(cxt->scratch_state.state7);
+#endif
 
   const menuitem *currentMenu;
   // Draw the currently on screen item
@@ -190,7 +230,7 @@ OperatingMode gui_SettingsMenu(const ButtonState buttons, guiContext *cxt) {
   // Now handle user button input
   auto callIncrementHandler = [&]() {
     if (currentMenu[currentScreen].incrementHandler != nullptr) {
-      currentMenu[currentScreen].incrementHandler();
+      currentMenu[currentScreen].incrementHandler(true);
     } else if ((int)currentMenu[currentScreen].autoSettingOption < (int)SettingsOptions::SettingsOptionsLength) {
       nextSettingValue(currentMenu[currentScreen].autoSettingOption);
     }
@@ -213,18 +253,138 @@ OperatingMode gui_SettingsMenu(const ButtonState buttons, guiContext *cxt) {
   case BUTTON_B_SHORT:
     buttonPress = swapButtonSettings ? BUTTON_F_SHORT : BUTTON_B_SHORT;
     break;
+#ifdef HAS_OK_BUTTON
   case BUTTON_OK_SHORT:
-    buttonPress = BUTTON_F_SHORT; // Dedicated OK button selects/enters, ignoring button swap
+    buttonPress = BUTTON_OK_SHORT;
     break;
   case BUTTON_OK_LONG:
-    buttonPress = BUTTON_BOTH; // OK long-press goes back one level (submenu -> root -> home)
+    buttonPress = BUTTON_OK_LONG;
     break;
+#endif
   default:
     buttonPress = buttons;
     break;
   }
 
   OperatingMode newMode = OperatingMode::SettingsMenu;
+#ifdef HAS_OK_BUTTON
+  const bool hasAutoOption = (int)currentMenu[currentScreen].autoSettingOption < (int)SettingsOptions::SettingsOptionsLength;
+  auto       changeSettingValue = [&](bool up) {
+    if (currentMenu[currentScreen].incrementHandler != nullptr) {
+      currentMenu[currentScreen].incrementHandler(up);
+    } else if (hasAutoOption) {
+      if (up) {
+        nextSettingValue(currentMenu[currentScreen].autoSettingOption);
+      } else {
+        prevSettingValue(currentMenu[currentScreen].autoSettingOption);
+      }
+    }
+  };
+  auto stepValue = [&](bool up) {
+    *isRenderingHelp = 0;
+    changeSettingValue(up);
+    *currentMenuLength = 0;
+  };
+  auto enterOrEditCurrentItem = [&]() {
+    if (*subEntry == 0) {
+      *currentMenuLength = 0;
+      if (currentMenu[currentScreen].incrementHandler != nullptr) {
+        changeSettingValue(true);
+      } else {
+        (*subEntry) += 1;
+        cxt->transitionMode = TransitionAnimation::Right;
+      }
+    } else {
+      *isEditing = 1;
+    }
+  };
+  auto repeatReady = [&]() {
+    if (xTaskGetTickCount() + (*autoRepeatAcceleration) > (*autoRepeatTimer) + PRESS_ACCEL_INTERVAL_MAX) {
+      (*autoRepeatTimer) = xTaskGetTickCount();
+      (*autoRepeatAcceleration) += PRESS_ACCEL_STEP;
+      return true;
+    }
+    return false;
+  };
+
+  switch (buttonPress) {
+  case BUTTON_NONE:
+    (*autoRepeatAcceleration) = 0;
+    (*autoRepeatTimer)        = 0;
+    break;
+  case BUTTON_OK_LONG:
+    if (*isEditing) {
+      *isEditing = 0;
+    } else if (*subEntry == 0) {
+      saveSettings();
+      cxt->transitionMode = TransitionAnimation::Left;
+      return OperatingMode::HomeScreen;
+    } else {
+      cxt->transitionMode = TransitionAnimation::Left;
+      *subEntry           = 0;
+      return OperatingMode::SettingsMenu;
+    }
+    break;
+  case BUTTON_BOTH:
+    if (*subEntry == 0) {
+      saveSettings();
+      cxt->transitionMode = TransitionAnimation::Left;
+      return OperatingMode::HomeScreen;
+    } else {
+      *isEditing          = 0;
+      cxt->transitionMode = TransitionAnimation::Left;
+      *subEntry           = 0;
+      return OperatingMode::SettingsMenu;
+    }
+    break;
+  case BUTTON_OK_SHORT:
+    if (*isRenderingHelp) {
+      *isRenderingHelp = 0;
+    } else if (*isEditing) {
+      *isEditing = 0;
+    } else {
+      enterOrEditCurrentItem();
+    }
+    break;
+  case BUTTON_F_SHORT:
+    if (*isEditing) {
+      stepValue(false);
+    } else {
+      newMode = moveToPreviousEntry(cxt);
+    }
+    break;
+  case BUTTON_F_LONG:
+    if (repeatReady()) {
+      if (*isEditing) {
+        stepValue(false);
+      } else {
+        newMode = moveToPreviousEntry(cxt);
+      }
+    }
+    break;
+  case BUTTON_B_SHORT:
+    if (*isEditing) {
+      stepValue(true);
+    } else {
+      newMode = moveToNextEntry(cxt);
+    }
+    break;
+  case BUTTON_B_LONG:
+    if (repeatReady()) {
+      if (*isEditing) {
+        stepValue(true);
+        if (hasAutoOption && isLastSettingValue(currentMenu[currentScreen].autoSettingOption)) {
+          (*autoRepeatTimer) = xTaskGetTickCount() + TICKS_SECOND * 2;
+        }
+      } else {
+        newMode = moveToNextEntry(cxt);
+      }
+    }
+    break;
+  default:
+    break;
+  }
+#else
   switch (buttonPress) {
   case BUTTON_NONE:
     (*autoRepeatAcceleration) = 0; // reset acceleration
@@ -269,7 +429,7 @@ OperatingMode gui_SettingsMenu(const ButtonState buttons, guiContext *cxt) {
       if (*subEntry == 0) {
         // In a root menu, if its null handler we enter the menu
         if (currentMenu[currentScreen].incrementHandler != nullptr) {
-          currentMenu[currentScreen].incrementHandler();
+          currentMenu[currentScreen].incrementHandler(true);
         } else {
           (*subEntry) += 1;
           cxt->transitionMode = TransitionAnimation::Right;
@@ -294,6 +454,7 @@ OperatingMode gui_SettingsMenu(const ButtonState buttons, guiContext *cxt) {
   default:
     break;
   }
+#endif
 
   if ((PRESS_ACCEL_INTERVAL_MAX - (*autoRepeatAcceleration)) < PRESS_ACCEL_INTERVAL_MIN) {
     (*autoRepeatAcceleration) = PRESS_ACCEL_INTERVAL_MAX - PRESS_ACCEL_INTERVAL_MIN;

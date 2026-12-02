@@ -598,6 +598,8 @@ Core/Gen/Translation.%.cpp $(OUTPUT_DIR)/Core/Gen/translation.files/%.pickle: ..
 		../Translations/make_translation.py           \
 		../Translations/translations_definitions.json \
 		../Translations/font_tables.py                \
+		../Translations/wash_font.py                  \
+		../Translations/fonts/fusion-pixel-10px-proportional-hs02.bdf \
 		Makefile ../Translations/wqy-bitmapsong/wenquanyi_9pt.bdf \
 		Core/Gen/macros.txt
 	@test -d Core/Gen || mkdir -p Core/Gen
@@ -689,6 +691,8 @@ Core/Gen/Translation_multi.$(1).cpp: $(patsubst %,../Translations/translation_%.
 		../Translations/make_translation.py           \
 		../Translations/translations_definitions.json \
 		../Translations/font_tables.py                \
+		../Translations/wash_font.py                  \
+		../Translations/fonts/fusion-pixel-10px-proportional-hs02.bdf \
 		Makefile ../Translations/wqy-bitmapsong/wenquanyi_9pt.bdf \
 		Core/Gen/macros.txt
 	@test -d Core/Gen || mkdir -p Core/Gen
