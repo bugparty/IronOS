@@ -67,7 +67,21 @@ def read_translation(json_root: Union[str, Path], lang_code: str) -> dict:
     return lang
 
 
+@functools.lru_cache(maxsize=1)
+def english_translation() -> dict:
+    return read_translation(HERE, "EN")
+
+
+def ensure_buzzer_volume_translation(lang: dict, defs: dict) -> None:
+    if any(record["id"] == "BuzzerVolume" for record in defs["menuOptions"]):
+        lang["menuOptions"].setdefault(
+            "BuzzerVolume", english_translation()["menuOptions"]["BuzzerVolume"].copy()
+        )
+
+
 def filter_translation(lang: dict, defs: dict, macros: frozenset):
+    ensure_buzzer_volume_translation(lang, defs)
+
     def check_excluded(record):
         if "include" in record and not any(m in macros for m in record["include"]):
             return True
@@ -220,6 +234,8 @@ def get_letter_counts(defs: dict, lang: dict, build_version: str) -> Dict:
     Returns:
         Dict: _description_
     """
+    ensure_buzzer_volume_translation(lang, defs)
+
     big_font_messages = []
     small_font_messages = []
 

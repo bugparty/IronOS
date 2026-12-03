@@ -5,6 +5,49 @@ import unittest
 
 
 class TestMakeTranslation(unittest.TestCase):
+    def test_missing_buzzer_volume_uses_english_fallback(self):
+        from make_translation import filter_translation, get_letter_counts
+
+        defs = {
+            "messagesWarn": [],
+            "characters": [],
+            "menuOptions": [{"id": "BuzzerVolume", "include": ["HAS_BUZZER"]}],
+            "menuValues": [],
+            "menuGroups": [],
+        }
+        excluded_lang = {
+            "messagesWarn": {},
+            "characters": {},
+            "menuOptions": {},
+            "menuValues": {},
+            "menuGroups": {},
+        }
+
+        filtered = filter_translation(excluded_lang, defs, frozenset())
+        self.assertEqual(filtered["menuOptions"]["BuzzerVolume"]["displayText"], "")
+
+        lang = {
+            "messagesWarn": {},
+            "characters": {},
+            "menuOptions": {},
+            "menuValues": {},
+            "menuGroups": {},
+        }
+        filtered = filter_translation(lang, defs, frozenset({"HAS_BUZZER"}))
+        self.assertEqual(
+            filtered["menuOptions"]["BuzzerVolume"]["displayText"], "Buzzer\nvolume"
+        )
+
+        counts_lang = {
+            "messagesWarn": {},
+            "characters": {},
+            "menuOptions": {},
+            "menuValues": {},
+            "menuGroups": {},
+        }
+        counts = get_letter_counts(defs, counts_lang, "test")
+        self.assertGreater(counts["smallFontCounts"].get("B", 0), 0)
+
     def test_get_bytes_from_font_index(self):
         from make_translation import get_bytes_from_font_index
 

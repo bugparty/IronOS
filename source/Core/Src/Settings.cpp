@@ -53,6 +53,10 @@ typedef struct {
   const uint16_t defaultValue; // Default vaue after reset
 } SettingConstants;
 
+#ifndef BUZZER_VOLUME
+#define BUZZER_VOLUME 0
+#endif
+
 static const SettingConstants settingsConstants[(int)SettingsOptions::SettingsOptionsLength] = {
     //{                   min,                               max,         increment,                      default}
     {            MIN_TEMP_C,                                                            MAX_TEMP_F,                 5,               SOLDERING_TEMP}, // SolderingTemp
