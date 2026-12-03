@@ -581,6 +581,13 @@
       "maxLen": 7,
       "maxLen2": 15,
       "description": "For manually selecting the type of tip fitted"
+    },
+    {
+      "id": "BuzzerVolume",
+      "maxLen": 6,
+      "maxLen2": 13,
+      "include": ["HAS_BUZZER"],
+      "description": "Buzzer volume level (0 = Off)"
     }
   ],
   "gaugeLabels": [
